@@ -1,0 +1,24 @@
+# PETPROJECT Deployment System Configuration
+# Version: 2.0
+# Updated: Вс 16 авг 2026 17:53:08 MSK
+# Script directory: /home/peter/Work/Projects/deploy
+
+# Количество сервисов
+APP_COUNT=3
+
+# Пути к Kotlin-приложениям (массив)
+APP_PATHS=(
+    "/home/peter/Work/Projects/Deploy-Project-1/Deploy-Project-1"
+    "/home/peter/Work/Projects/Deploy-Project-2/Deploy-Project-2"
+    "/home/peter/Work/Projects/Deploy-Project-DB-3/Deploy-Project-DB-3"
+)
+
+# Пути к Dockerfile (массив)
+DOCKER_PATHS=(
+    "/home/peter/Work/Projects/deploy/Deploy-project-1"
+    "/home/peter/Work/Projects/deploy/Deploy-project-2"
+    "/home/peter/Work/Projects/deploy/Deploy-project-DB-3"
+)
+
+# Путь к docker-compose.yml
+COMPOSE_PATH="/home/peter/Work/Projects/deploy/docker-compose.yml"

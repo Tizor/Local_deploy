@@ -1,0 +1,87 @@
+version: '3.8'
+
+services:
+  # База данных
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres-db
+    environment:
+      POSTGRES_DB: bookdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Проект 1
+  project1-hello:
+    image: deploy-project-1:latest  # Используем локальный образ
+    container_name: project1-hello
+    volumes:  
+      - ./configs/app-1:/app/config:ro
+      - ./logs/app-1:/app/logs
+    environment:
+      - SPRING_CONFIG_LOCATION=/app/config/application.yaml   # ← ЭТО ВАЖНО!
+    ports:
+      - "8081:8081"
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Проект 2
+  project2-hello:
+    image: deploy-project-2:latest  # Используем локальный образ
+    container_name: project2-hello
+    volumes:
+      - ./configs/app-2:/app/config:ro
+      - ./logs/app-2:/app/logs
+    environment:
+      - SPRING_CONFIG_LOCATION=/app/config/application.yaml   # ← ЭТО ВАЖНО!
+    ports:
+      - "8082:8082"
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Проект 3
+  project3-db:
+    image: deploy-project-db-3:latest  # Используем локальный образ
+    container_name: project3-hello
+    volumes:
+      - ./configs/app-3:/app/config:ro
+      - ./logs/app-3:/app/logs
+    environment:
+      - SPRING_CONFIG_LOCATION=/app/config/application.yaml   # ← ЭТО ВАЖНО!
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/bookdb
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=postgres
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+
+networks:
+  app-network:
+    driver: bridge

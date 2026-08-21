@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  deploy-project-1:
+    image: deploy-project-1:latest
+    container_name: petproject-deploy-project-1
+    volumes:
+      - ./configs/deploy-project-1:/app/config:ro
+      - ./logs/deploy-project-1:/app/logs
+    ports:
+      - "8081:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CONFIG_LOCATION=/app/config/application.yaml
+      - APP2_URL=http://deploy-project-2:8080   # ← Добавляем URL для app-2
+    restart: unless-stopped
+    networks:
+      - petproject-network
+    depends_on:
+      - deploy-project-2   # ← Гарантируем, что app-2 запустится раньше
+
+  deploy-project-2:
+    image: deploy-project-2:latest
+    container_name: petproject-deploy-project-2
+    volumes:
+      - ./configs/deploy-project-2:/app/config:ro
+      - ./logs/deploy-project-2:/app/logs
+    ports:
+      - "8082:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CONFIG_LOCATION=/app/config/application.yaml
+    restart: unless-stopped
+    networks:
+      - petproject-network
+
+  deploy-project-3:
+    image: deploy-project-3:latest
+    container_name: petproject-deploy-project-3
+    volumes:
+      - ./configs/deploy-project-3:/app/config:ro
+      - ./logs/deploy-project-3:/app/logs
+    ports:
+      - "8083:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_CONFIG_LOCATION=/app/config/application.yaml
+    restart: unless-stopped
+    networks:
+      - petproject-network
+    depends_on:
+      - deploy-project-1
+      - deploy-project-2
+
+networks:
+  petproject-network:
+    driver: bridge
+    name: petproject-network
