@@ -43,6 +43,8 @@ load_config() {
     fi
 }
 
+
+# Сохранение конфигурации в файл
 # Сохранение конфигурации в файл
 save_config() {
     cat > "$CONFIG_FILE" << EOF
@@ -64,33 +66,6 @@ COMPOSE_PATH="$COMPOSE_PATH"
 
 # Spring профиль для копирования конфигов
 SPRING_PROFILE="$SPRING_PROFILE"
-EOF
-    echo "✅ Конфигурация сохранена в $CONFIG_FILE"
-}
-
-# Сохранение конфигурации в файл
-save_config() {
-    cat > "$CONFIG_FILE" << EOF
-# PETPROJECT Deployment System Configuration
-# Version: $CONFIG_VERSION
-# Updated: $(date)
-# Script directory: $SCRIPT_DIR
-
-# Количество сервисов
-APP_COUNT=${#APP_PATHS[@]}
-
-# Пути к Kotlin-приложениям (массив)
-APP_PATHS=(
-$(printf '    "%s"\n' "${APP_PATHS[@]}")
-)
-
-# Пути к Dockerfile (массив)
-DOCKER_PATHS=(
-$(printf '    "%s"\n' "${DOCKER_PATHS[@]}")
-)
-
-# Путь к docker compose.yml
-COMPOSE_PATH="$COMPOSE_PATH"
 EOF
     echo "✅ Конфигурация сохранена в $CONFIG_FILE"
 }
@@ -121,13 +96,81 @@ create_directories() {
 # ФУНКЦИИ НАСТРОЙКИ КОНФИГА
 # ======================================================
 
+# ======================================================
+# ФУНКЦИИ НАСТРОЙКИ КОНФИГА
+# ======================================================
+
 create_default_config() {
-    # ... (весь существующий код) ...
+    echo "📝 Конфигурационный файл не найден. Создаем новый..."
+    echo ""
+    echo "=========================================="
+    echo "  ПЕРВОНАЧАЛЬНАЯ НАСТРОЙКА PETPROJECT"
+    echo "=========================================="
+    echo ""
+    echo "📂 Все файлы будут храниться в: $SCRIPT_DIR"
+    echo "🐳 Dockerfile должен лежать в корне каждого Kotlin-проекта"
+    echo ""
     
-    # Спрашиваем профиль
+    APP_PATHS=()
+    
+    # ==========================================
+    # 1. СПРАШИВАЕМ КОЛИЧЕСТВО СЕРВИСОВ
+    # ==========================================
+    while true; do
+        echo -n "Сколько Kotlin-приложений вы хотите настроить? (1-20): "
+        read -r app_count
+        
+        if [[ -z "$app_count" ]]; then
+            app_count=3
+            echo "  Использую значение по умолчанию: 3"
+            break
+        elif [[ "$app_count" =~ ^[0-9]+$ ]] && [[ "$app_count" -ge 1 ]] && [[ "$app_count" -le 20 ]]; then
+            break
+        else
+            echo "❌ Введите число от 1 до 20"
+        fi
+    done
+    
+    # ==========================================
+    # 2. СПРАШИВАЕМ ПУТИ К ПРОЕКТАМ
+    # ==========================================
+    echo ""
+    for ((i=1; i<=app_count; i++)); do
+        echo "--- Сервис #$i ---"
+        
+        # Путь к Kotlin-проекту
+        echo -n "  Путь к Kotlin-проекту (где лежит Dockerfile): "
+        read -r app_path
+        if [[ -z "$app_path" ]]; then
+            app_path="../my-kotlin-app-$i"
+            echo "  ⚠️  Использую путь по умолчанию: $app_path"
+        fi
+        APP_PATHS+=("$app_path")
+        
+        echo ""
+    done
+    
+    # ==========================================
+    # 3. СПРАШИВАЕМ ПУТЬ К DOCKER-COMPOSE
+    # ==========================================
+    echo "--- Docker Compose ---"
+    echo "ℹ️  Вы управляете docker-compose.yml самостоятельно"
+    echo "📂 Рекомендую положить его в: $SCRIPT_DIR/docker-compose.yml"
+    echo -n "  Укажите путь к вашему docker-compose.yml (Enter - $SCRIPT_DIR/docker-compose.yml): "
+    read -r compose_path
+    if [[ -z "$compose_path" ]]; then
+        COMPOSE_PATH="$SCRIPT_DIR/docker-compose.yml"
+    else
+        COMPOSE_PATH="$compose_path"
+    fi
+    
+    # ==========================================
+    # 4. СПРАШИВАЕМ SPRING ПРОФИЛЬ
+    # ==========================================
+    echo ""
     echo "--- Spring Profile ---"
     echo "💡 Укажите профиль для копирования конфигов"
-    echo "   Например: dev, prod, test, docker"
+    echo "   Например: dev, prod, test, docker, local"
     echo "   Оставьте пустым для default"
     echo ""
     echo -n "Введите профиль (Enter - default): "
@@ -139,23 +182,70 @@ create_default_config() {
         SPRING_PROFILE="$spring_profile"
     fi
     echo "✅ Профиль: $SPRING_PROFILE"
-    echo ""
     
-    # ... (остальной код) ...
+    # ==========================================
+    # 5. ПОКАЗЫВАЕМ КОНФИГУРАЦИЮ
+    # ==========================================
+    echo ""
+    echo "=========================================="
+    echo "  ТЕКУЩАЯ КОНФИГУРАЦИЯ"
+    echo "=========================================="
+    show_current_config
+    
+    echo ""
+    echo -n "Сохранить эту конфигурацию? (y/n): "
+    read -r confirm
     
     if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then
         save_config
         create_directories
         copy_configs
         echo "✅ Конфигурация сохранена!"
+    else
+        echo "❌ Конфигурация НЕ сохранена."
+        return 1
     fi
+    
+    echo ""
+    echo "💡 ВАЖНО: Убедитесь, что ваш docker-compose.yml содержит ВСЕ сервисы"
+    echo "   и использует правильные имена образов (в нижнем регистре)"
+    echo ""
+    echo "📂 Структура директорий:"
+    echo "   $SCRIPT_DIR/"
+    echo "   ├── .petproject_config    # Конфигурация скрипта"
+    echo "   ├── docker-compose.yml    # Ваш docker-compose файл"
+    echo "   ├── configs/              # Внешние конфиги"
+    echo "   │   ├── <имя_проекта_1>/"
+    echo "   │   │   └── application.yml"
+    echo "   │   ├── <имя_проекта_2>/"
+    echo "   │   │   └── application.yml"
+    echo "   │   └── <имя_проекта_3>/"
+    echo "   │       └── application.yml"
+    echo "   └── logs/                 # Логи контейнеров"
+    echo "       ├── <имя_проекта_1>/"
+    echo "       ├── <имя_проекта_2>/"
+    echo "       └── <имя_проекта_3>/"
+    echo ""
+    echo "📌 Текущий Spring профиль: $SPRING_PROFILE"
+    echo "   При копировании конфигов будет использован файл:"
+    if [[ "$SPRING_PROFILE" != "default" ]]; then
+        echo "   - application-$SPRING_PROFILE.yml (если существует)"
+        echo "   - или application.yml (если профильный не найден)"
+    else
+        echo "   - application.yml"
+    fi
+    echo ""
+    
+    return 0
 }
 
+# Показать текущую конфигурацию
 # Показать текущую конфигурацию
 show_current_config() {
     echo ""
     echo "📊 Количество сервисов: ${#APP_PATHS[@]}"
     echo "📂 Директория скрипта: $SCRIPT_DIR"
+    echo "🎯 Spring профиль: ${SPRING_PROFILE:-default}"
     echo ""
     for ((i=0; i<${#APP_PATHS[@]}; i++)); do
         local app_path="${APP_PATHS[$i]}"
@@ -164,11 +254,12 @@ show_current_config() {
         
         echo "  Сервис #$((i+1)): $app_name"
         echo "    📁 Kotlin проект: ${APP_PATHS[$i]}"
-        echo "    📂 Конфиг: $SCRIPT_DIR/configs/$lower_name/application.yaml"
+        echo "    📂 Конфиг: $SCRIPT_DIR/configs/$lower_name/"
         echo "    📂 Логи: $SCRIPT_DIR/logs/$lower_name/"
         echo ""
     done
     echo "  📄 Docker Compose: $COMPOSE_PATH"
+    echo "  🎯 Spring профиль: ${SPRING_PROFILE:-default}"
     echo ""
     echo "💡 Имена образов в docker-compose.yml должны соответствовать (в нижнем регистре):"
     for ((i=0; i<${#APP_PATHS[@]}; i++)); do
