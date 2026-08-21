@@ -1093,6 +1093,10 @@ change_profile() {
 # ФУНКЦИЯ КОПИРОВАНИЯ КОНФИГОВ ИЗ ПРОЕКТОВ
 # ======================================================
 
+# ======================================================
+# ФУНКЦИЯ КОПИРОВАНИЯ КОНФИГОВ ИЗ ПРОЕКТОВ
+# ======================================================
+
 copy_configs() {
     print_header "📋 КОПИРОВАНИЕ КОНФИГОВ ИЗ ПРОЕКТОВ"
     
@@ -1107,7 +1111,6 @@ copy_configs() {
         local app_name=$(basename "$app_path")
         local lower_name=$(to_lowercase "$app_name")
         local config_dir="$SCRIPT_DIR/configs/$lower_name"
-        local target_file="$config_dir/application.yaml"
         
         echo ""
         echo "📁 Сервис #$((i+1)): $app_name"
@@ -1123,6 +1126,7 @@ copy_configs() {
         
         # Определяем, какой файл искать в зависимости от профиля
         local found_config=""
+        local target_filename=""
         local profile_suffix=""
         
         # Если профиль не default, ищем файл с профилем
@@ -1136,22 +1140,22 @@ copy_configs() {
         # Если указан профиль, сначала ищем профильный файл
         if [[ -n "$profile_suffix" ]]; then
             possible_paths+=(
-                "$app_path/src/main/resources/application$profile_suffix.yaml"
                 "$app_path/src/main/resources/application$profile_suffix.yml"
+                "$app_path/src/main/resources/application$profile_suffix.yaml"
                 "$app_path/src/main/resources/application$profile_suffix.properties"
-                "$app_path/application$profile_suffix.yaml"
                 "$app_path/application$profile_suffix.yml"
+                "$app_path/application$profile_suffix.yaml"
                 "$app_path/application$profile_suffix.properties"
             )
         fi
         
         # Всегда добавляем общие файлы (без профиля)
         possible_paths+=(
-            "$app_path/src/main/resources/application.yaml"
             "$app_path/src/main/resources/application.yml"
+            "$app_path/src/main/resources/application.yaml"
             "$app_path/src/main/resources/application.properties"
-            "$app_path/application.yaml"
             "$app_path/application.yml"
+            "$app_path/application.yaml"
             "$app_path/application.properties"
         )
         
@@ -1164,7 +1168,7 @@ copy_configs() {
         done
         
         if [[ -z "$found_config" ]]; then
-            echo "   ⚠️ application.yaml не найден в проекте"
+            echo "   ⚠️ application.yml не найден в проекте"
             echo "   💡 Искал в:"
             for p in "${possible_paths[@]}"; do
                 echo "      $p"
@@ -1176,17 +1180,31 @@ copy_configs() {
         # Создаем папку для конфига, если её нет
         mkdir -p "$config_dir"
         
+        # Определяем целевое имя файла
+        # Если найден профильный файл, сохраняем его имя с профилем
+        # Если найден общий, сохраняем как application.yml
+        local source_filename=$(basename "$found_config")
+        
+        if [[ "$source_filename" == application$profile_suffix.* ]] && [[ -n "$profile_suffix" ]]; then
+            # Профильный файл — сохраняем имя с профилем
+            target_filename="$source_filename"
+            local config_type="профильный ($SPRING_PROFILE)"
+        else
+            # Общий файл — сохраняем как application.yml
+            target_filename="application.yml"
+            local config_type="общий"
+        fi
+        
+        local target_file="$config_dir/$target_filename"
+        
         # Копируем файл
         echo "   📄 Копирую: $found_config → $target_file"
         cp "$found_config" "$target_file"
         
         if [[ $? -eq 0 ]]; then
-            # Определяем, какой файл был скопирован (с профилем или без)
-            if [[ "$found_config" == *"$profile_suffix"* ]] && [[ -n "$profile_suffix" ]]; then
-                echo "   ✅ Конфиг скопирован (профиль: $SPRING_PROFILE)"
-            else
-                echo "   ✅ Конфиг скопирован (общий)"
-            fi
+            echo "   ✅ Конфиг скопирован (тип: $config_type)"
+            echo "   📌 Имя в папке конфигов: $target_filename"
+            echo "   📌 В контейнере будет доступен как: /app/config/application.yml"
             ((success++))
         else
             echo "   ❌ Ошибка при копировании"
@@ -1196,14 +1214,21 @@ copy_configs() {
     
     echo ""
     echo "📊 Итог: $success успешно, $failed с ошибками"
+    echo ""
+    echo "💡 В папках configs лежат файлы с оригинальными именами:"
+    echo "   - application.yml — общий конфиг"
+    echo "   - application-dev.yml — конфиг для dev профиля"
+    echo "   - application-prod.yml — конфиг для prod профиля"
+    echo ""
+    echo "💡 В контейнерах они всегда доступны как /app/config/application.yml"
+    echo "   (монтирование происходит с переименованием в docker-compose.yml)"
     
     if [[ $failed -gt 0 ]]; then
         echo ""
         echo "💡 Если какие-то конфиги не найдены, проверьте:"
         echo "   - Пути к проектам в .petproject_config"
-        echo "   - Что файл application.yaml лежит в src/main/resources/"
-        echo "   - Для профиля '$SPRING_PROFILE' нужен файл application-$SPRING_PROFILE.yaml"
-        echo "   - Или создайте файл вручную в configs/<имя_проекта>/application.yaml"
+        echo "   - Что файл application.yml лежит в src/main/resources/"
+        echo "   - Для профиля '$SPRING_PROFILE' нужен файл application-$SPRING_PROFILE.yml"
     fi
 }
 
