@@ -26,6 +26,7 @@ to_lowercase() {
 # ======================================================
 
 # Загрузка конфигурации из файла
+# Загрузка конфигурации из файла
 load_config() {
     if [[ -f "$CONFIG_FILE" ]]; then
         source "$CONFIG_FILE"
@@ -33,7 +34,7 @@ load_config() {
         if [[ -z "$SPRING_PROFILE" ]]; then
             SPRING_PROFILE="default"
         fi
-        if [[ ${#APP_PATHS[@]} -eq 0 ]]; then
+        if [[ ${#APP_PATHS[@]} -eq 0 ]] || [[ ${#DOCKER_PATHS[@]} -eq 0 ]]; then
             echo "⚠️ Конфигурация повреждена. Запускаем настройку заново..."
             return 1
         fi
@@ -44,6 +45,7 @@ load_config() {
 }
 
 
+# Сохранение конфигурации в файл
 # Сохранение конфигурации в файл
 # Сохранение конфигурации в файл
 save_config() {
@@ -59,6 +61,11 @@ APP_COUNT=${#APP_PATHS[@]}
 # Пути к Kotlin-приложениям (массив)
 APP_PATHS=(
 $(printf '    "%s"\n' "${APP_PATHS[@]}")
+)
+
+# Пути к папкам с Dockerfile (массив)
+DOCKER_PATHS=(
+$(printf '    "%s"\n' "${DOCKER_PATHS[@]}")
 )
 
 # Путь к docker-compose.yml
@@ -100,6 +107,10 @@ create_directories() {
 # ФУНКЦИИ НАСТРОЙКИ КОНФИГА
 # ======================================================
 
+# ======================================================
+# ФУНКЦИИ НАСТРОЙКИ КОНФИГА
+# ======================================================
+
 create_default_config() {
     echo "📝 Конфигурационный файл не найден. Создаем новый..."
     echo ""
@@ -108,10 +119,10 @@ create_default_config() {
     echo "=========================================="
     echo ""
     echo "📂 Все файлы будут храниться в: $SCRIPT_DIR"
-    echo "🐳 Dockerfile должен лежать в корне каждого Kotlin-проекта"
     echo ""
     
     APP_PATHS=()
+    DOCKER_PATHS=()
     
     # ==========================================
     # 1. СПРАШИВАЕМ КОЛИЧЕСТВО СЕРВИСОВ
@@ -132,20 +143,29 @@ create_default_config() {
     done
     
     # ==========================================
-    # 2. СПРАШИВАЕМ ПУТИ К ПРОЕКТАМ
+    # 2. СПРАШИВАЕМ ПУТИ К ПРОЕКТАМ И DOCKERFILE
     # ==========================================
     echo ""
     for ((i=1; i<=app_count; i++)); do
         echo "--- Сервис #$i ---"
         
-        # Путь к Kotlin-проекту
-        echo -n "  Путь к Kotlin-проекту (где лежит Dockerfile): "
+        # Путь к Kotlin-проекту (контекст сборки)
+        echo -n "  Путь к Kotlin-проекту (контекст сборки, где лежит JAR): "
         read -r app_path
         if [[ -z "$app_path" ]]; then
             app_path="../my-kotlin-app-$i"
             echo "  ⚠️  Использую путь по умолчанию: $app_path"
         fi
         APP_PATHS+=("$app_path")
+        
+        # Путь к папке с Dockerfile
+        echo -n "  Путь к папке с Dockerfile: "
+        read -r docker_path
+        if [[ -z "$docker_path" ]]; then
+            docker_path="../config-project-app-$i/docker"
+            echo "  ⚠️  Использую путь по умолчанию: $docker_path"
+        fi
+        DOCKER_PATHS+=("$docker_path")
         
         echo ""
     done
@@ -241,6 +261,7 @@ create_default_config() {
 
 # Показать текущую конфигурацию
 # Показать текущую конфигурацию
+# Показать текущую конфигурацию
 show_current_config() {
     echo ""
     echo "📊 Количество сервисов: ${#APP_PATHS[@]}"
@@ -249,11 +270,13 @@ show_current_config() {
     echo ""
     for ((i=0; i<${#APP_PATHS[@]}; i++)); do
         local app_path="${APP_PATHS[$i]}"
+        local docker_path="${DOCKER_PATHS[$i]}"
         local app_name=$(basename "$app_path")
         local lower_name=$(to_lowercase "$app_name")
         
         echo "  Сервис #$((i+1)): $app_name"
-        echo "    📁 Kotlin проект: ${APP_PATHS[$i]}"
+        echo "    📁 Kotlin проект (контекст): ${APP_PATHS[$i]}"
+        echo "    🐳 Папка с Dockerfile: ${DOCKER_PATHS[$i]}"
         echo "    📂 Конфиг: $SCRIPT_DIR/configs/$lower_name/"
         echo "    📂 Логи: $SCRIPT_DIR/logs/$lower_name/"
         echo ""
@@ -308,6 +331,7 @@ manage_services() {
 }
 
 # Добавление нового сервиса
+# Добавление нового сервиса
 add_service() {
     echo ""
     echo "--- ➕ ДОБАВЛЕНИЕ НОВОГО СЕРВИСА ---"
@@ -316,13 +340,23 @@ add_service() {
     echo "Сервис #$new_index"
     echo ""
     
-    echo -n "  Путь к Kotlin-проекту: "
+    # Путь к Kotlin-проекту (контекст сборки)
+    echo -n "  Путь к Kotlin-проекту (контекст сборки, где лежит JAR): "
     read -r app_path
     if [[ -z "$app_path" ]]; then
         app_path="../my-kotlin-app-$new_index"
         echo "  ⚠️  Использую путь по умолчанию: $app_path"
     fi
     APP_PATHS+=("$app_path")
+    
+    # Путь к папке с Dockerfile
+    echo -n "  Путь к папке с Dockerfile: "
+    read -r docker_path
+    if [[ -z "$docker_path" ]]; then
+        docker_path="../config-project-app-$new_index/docker"
+        echo "  ⚠️  Использую путь по умолчанию: $docker_path"
+    fi
+    DOCKER_PATHS+=("$docker_path")
     
     # Получаем имя проекта
     local app_name=$(basename "$app_path")
@@ -341,33 +375,58 @@ add_service() {
     # Копируем конфиг из проекта (если он есть)
     echo ""
     echo "📋 Копирую конфиг из проекта..."
-    local config_file="$SCRIPT_DIR/configs/$lower_name/application.yaml"
     
-    # Ищем application.yaml в проекте
-    local found_config=""
-    local possible_paths=(
-        "$app_path/src/main/resources/application.yaml"
+    # Определяем имя файла с профилем
+    local profile_suffix=""
+    local config_filename="application.yml"
+    
+    if [[ -n "$SPRING_PROFILE" && "$SPRING_PROFILE" != "default" ]]; then
+        profile_suffix="-$SPRING_PROFILE"
+    fi
+    
+    # Список возможных файлов в проекте
+    local possible_configs=()
+    if [[ -n "$profile_suffix" ]]; then
+        possible_configs+=(
+            "$app_path/src/main/resources/application$profile_suffix.yml"
+            "$app_path/src/main/resources/application$profile_suffix.yaml"
+            "$app_path/src/main/resources/application$profile_suffix.properties"
+            "$app_path/application$profile_suffix.yml"
+            "$app_path/application$profile_suffix.yaml"
+            "$app_path/application$profile_suffix.properties"
+        )
+    fi
+    possible_configs+=(
         "$app_path/src/main/resources/application.yml"
+        "$app_path/src/main/resources/application.yaml"
         "$app_path/src/main/resources/application.properties"
-        "$app_path/application.yaml"
         "$app_path/application.yml"
+        "$app_path/application.yaml"
         "$app_path/application.properties"
     )
     
-    for possible_path in "${possible_paths[@]}"; do
+    local found_config=""
+    for possible_path in "${possible_configs[@]}"; do
         if [[ -f "$possible_path" ]]; then
             found_config="$possible_path"
             break
         fi
     done
     
+    local target_config="$SCRIPT_DIR/configs/$lower_name/$config_filename"
+    
     if [[ -n "$found_config" ]]; then
-        cp "$found_config" "$config_file"
+        # Если найден профильный файл, сохраняем с суффиксом
+        if [[ "$found_config" == *"$profile_suffix"* ]] && [[ -n "$profile_suffix" ]]; then
+            local base_name=$(basename "$found_config")
+            target_config="$SCRIPT_DIR/configs/$lower_name/$base_name"
+        fi
+        cp "$found_config" "$target_config"
         echo "   ✅ Конфиг скопирован из $found_config"
     else
-        echo "   ⚠️ application.yaml не найден в проекте"
-        echo "   📝 Создаю пример конфига: $config_file"
-        cat > "$config_file" << 'EOF'
+        echo "   ⚠️ application.yml не найден в проекте"
+        echo "   📝 Создаю пример конфига: $target_config"
+        cat > "$target_config" << 'EOF'
 # Application Configuration
 # Измените этот файл и сохраните
 
@@ -394,7 +453,7 @@ EOF
     echo ""
     echo "⚠️  ВАЖНО: Добавьте новый сервис в ваш docker-compose.yml вручную!"
     echo ""
-    echo "   Пример для docker-compose.yml (имя образа в нижнем регистре):"
+    echo "   Пример для docker-compose.yml:"
     echo "  ─────────────────────────────────────────────"
     echo "  $lower_name:"
     echo "    image: ${lower_name}:latest"
@@ -402,10 +461,10 @@ EOF
     echo "    ports:"
     echo "      - \"$((8080+new_index)):8080\""
     echo "    volumes:"
-    echo "      - ./configs/$lower_name:/app/config:ro"
+    echo "      - ./configs/$lower_name/application.yml:/app/config/application.yml:ro"
     echo "      - ./logs/$lower_name:/app/logs"
     echo "    environment:"
-    echo "      - SPRING_CONFIG_LOCATION=/app/config/application.yaml"
+    echo "      - SPRING_CONFIG_LOCATION=/app/config/application.yml"
     echo "  ─────────────────────────────────────────────"
     echo ""
 }
