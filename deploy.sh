@@ -21,11 +21,19 @@ to_lowercase() {
 # ФУНКЦИИ РАБОТЫ С КОНФИГОМ
 # ======================================================
 
+# ======================================================
+# ФУНКЦИИ РАБОТЫ С КОНФИГОМ
+# ======================================================
+
 # Загрузка конфигурации из файла
 load_config() {
     if [[ -f "$CONFIG_FILE" ]]; then
         source "$CONFIG_FILE"
-        if [[ ${#APP_PATHS[@]} -eq 0 ]] || [[ ${#DOCKER_PATHS[@]} -eq 0 ]]; then
+        # Устанавливаем профиль по умолчанию, если не задан
+        if [[ -z "$SPRING_PROFILE" ]]; then
+            SPRING_PROFILE="default"
+        fi
+        if [[ ${#APP_PATHS[@]} -eq 0 ]]; then
             echo "⚠️ Конфигурация повреждена. Запускаем настройку заново..."
             return 1
         fi
@@ -33,6 +41,31 @@ load_config() {
     else
         return 1
     fi
+}
+
+# Сохранение конфигурации в файл
+save_config() {
+    cat > "$CONFIG_FILE" << EOF
+# PETPROJECT Deployment System Configuration
+# Version: $CONFIG_VERSION
+# Updated: $(date)
+# Script directory: $SCRIPT_DIR
+
+# Количество сервисов
+APP_COUNT=${#APP_PATHS[@]}
+
+# Пути к Kotlin-приложениям (массив)
+APP_PATHS=(
+$(printf '    "%s"\n' "${APP_PATHS[@]}")
+)
+
+# Путь к docker-compose.yml
+COMPOSE_PATH="$COMPOSE_PATH"
+
+# Spring профиль для копирования конфигов
+SPRING_PROFILE="$SPRING_PROFILE"
+EOF
+    echo "✅ Конфигурация сохранена в $CONFIG_FILE"
 }
 
 # Сохранение конфигурации в файл
@@ -89,108 +122,33 @@ create_directories() {
 # ======================================================
 
 create_default_config() {
-    echo "📝 Конфигурационный файл не найден. Создаем новый..."
-    echo ""
-    echo "=========================================="
-    echo "  ПЕРВОНАЧАЛЬНАЯ НАСТРОЙКА PETPROJECT"
-    echo "=========================================="
-    echo ""
-    echo "📂 Все файлы будут храниться в: $SCRIPT_DIR"
-    echo ""
+    # ... (весь существующий код) ...
     
-    APP_PATHS=()
-    DOCKER_PATHS=()
-    
-    # Спрашиваем количество приложений
-    while true; do
-        echo -n "Сколько Kotlin-приложений вы хотите настроить? (1-20): "
-        read -r app_count
-        
-        if [[ -z "$app_count" ]]; then
-            app_count=3
-            echo "  Использую значение по умолчанию: 3"
-            break
-        elif [[ "$app_count" =~ ^[0-9]+$ ]] && [[ "$app_count" -ge 1 ]] && [[ "$app_count" -le 20 ]]; then
-            break
-        else
-            echo "❌ Введите число от 1 до 20"
-        fi
-    done
-    
+    # Спрашиваем профиль
+    echo "--- Spring Profile ---"
+    echo "💡 Укажите профиль для копирования конфигов"
+    echo "   Например: dev, prod, test, docker"
+    echo "   Оставьте пустым для default"
     echo ""
-    for ((i=1; i<=app_count; i++)); do
-        echo "--- Сервис #$i ---"
-        
-        # Путь к Kotlin-проекту
-        echo -n "  Путь к Kotlin-проекту (абсолютный или относительный): "
-        read -r app_path
-        if [[ -z "$app_path" ]]; then
-            app_path="../my-kotlin-app-$i"
-            echo "  ⚠️  Использую путь по умолчанию: $app_path"
-        fi
-        APP_PATHS+=("$app_path")
-        
-        # Путь к Dockerfile
-        echo -n "  Путь к папке с Dockerfile: "
-        read -r docker_path
-        if [[ -z "$docker_path" ]]; then
-            docker_path="../config-project-app-$i/docker"
-            echo "  ⚠️  Использую путь по умолчанию: $docker_path"
-        fi
-        DOCKER_PATHS+=("$docker_path")
-        
-        echo ""
-    done
+    echo -n "Введите профиль (Enter - default): "
+    read -r spring_profile
     
-    # Путь к docker compose.yml
-    echo "--- Docker Compose ---"
-    echo "ℹ️  Вы управляете docker compose.yml самостоятельно"
-    echo "📂 Рекомендую положить его в: $SCRIPT_DIR/docker compose.yml"
-    echo -n "  Укажите путь к вашему docker compose.yml (Enter - $SCRIPT_DIR/docker compose.yml): "
-    read -r compose_path
-    if [[ -z "$compose_path" ]]; then
-        COMPOSE_PATH="$SCRIPT_DIR/docker compose.yml"
+    if [[ -z "$spring_profile" ]]; then
+        SPRING_PROFILE="default"
     else
-        COMPOSE_PATH="$compose_path"
+        SPRING_PROFILE="$spring_profile"
     fi
-    
+    echo "✅ Профиль: $SPRING_PROFILE"
     echo ""
-    echo "=========================================="
-    echo "  ТЕКУЩАЯ КОНФИГУРАЦИЯ"
-    echo "=========================================="
-    show_current_config
     
-    echo ""
-    echo -n "Сохранить эту конфигурацию? (y/n): "
-    read -r confirm
+    # ... (остальной код) ...
+    
     if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then
         save_config
         create_directories
-        copy_configs          # ← КОПИРУЕМ КОНФИГИ ПОСЛЕ НАСТРОЙКИ
+        copy_configs
         echo "✅ Конфигурация сохранена!"
-    else
-        echo "❌ Конфигурация НЕ сохранена."
-        return 1
     fi
-    
-    echo ""
-    echo "💡 ВАЖНО: Убедитесь, что ваш docker compose.yml содержит ВСЕ сервисы"
-    echo "   и использует правильные имена образов (в нижнем регистре)"
-    echo ""
-    echo "📂 Структура директорий:"
-    echo "   $SCRIPT_DIR/"
-    echo "   ├── .petproject_config    # Конфигурация скрипта"
-    echo "   ├── docker compose.yml    # Ваш docker compose файл"
-    echo "   ├── configs/              # Внешние конфиги application.yaml"
-    echo "   │   ├── app-1/"
-    echo "   │   ├── app-2/"
-    echo "   │   └── app-3/"
-    echo "   └── logs/                 # Логи контейнеров"
-    echo "       ├── app-1/"
-    echo "       ├── app-2/"
-    echo "       └── app-3/"
-    echo ""
-    return 0
 }
 
 # Показать текущую конфигурацию
@@ -685,7 +643,7 @@ run_compose() {
 full_deploy() {
     print_header "🔥 ПОЛНЫЙ ДЕПЛОЙ"
     build_jars
-    copy_configs          # ← НОВАЯ ФУНКЦИЯ
+    copy_configs          # ← Копируем с учетом профиля
     build_images
     run_compose
     print_header "🚀 Деплой полностью завершен!"
@@ -1052,11 +1010,94 @@ edit_config() {
 }
 
 # ======================================================
+# УПРАВЛЕНИЕ SPRING ПРОФИЛЕМ
+# ======================================================
+
+manage_profile() {
+    echo ""
+    echo "=========================================="
+    echo "  🎯 УПРАВЛЕНИЕ SPRING ПРОФИЛЕМ"
+    echo "=========================================="
+    echo ""
+    echo "Текущий профиль: ${SPRING_PROFILE:-default}"
+    echo ""
+    echo "Выберите действие:"
+    echo "  1. ✏️ Изменить профиль"
+    echo "  2. 📋 Показать текущий профиль"
+    echo "  3. 🔄 Скопировать конфиги с текущим профилем"
+    echo "  0. Назад в меню"
+    echo ""
+    echo -n "Ваш выбор (0-3): "
+    read -r profile_choice
+    
+    case $profile_choice in
+        1)
+            change_profile
+            ;;
+        2)
+            echo ""
+            echo "📌 Текущий Spring профиль: ${SPRING_PROFILE:-default}"
+            echo ""
+            echo -n "Нажмите Enter, чтобы продолжить..."
+            read -r
+            ;;
+        3)
+            copy_configs
+            ;;
+        0)
+            return
+            ;;
+        *)
+            echo "❌ Неверный выбор"
+            echo -n "Нажмите Enter, чтобы продолжить..."
+            read -r
+            ;;
+    esac
+}
+
+# Изменение профиля
+change_profile() {
+    echo ""
+    echo "--- ✏️ ИЗМЕНЕНИЕ SPRING ПРОФИЛЯ ---"
+    echo ""
+    echo "Текущий профиль: ${SPRING_PROFILE:-default}"
+    echo ""
+    echo "💡 Введите имя профиля или оставьте пустым для 'default'"
+    echo "   Примеры: dev, prod, test, docker, local"
+    echo ""
+    echo -n "Новый профиль (Enter - default): "
+    read -r new_profile
+    
+    if [[ -z "$new_profile" ]]; then
+        SPRING_PROFILE="default"
+        echo "✅ Профиль установлен: default"
+    else
+        SPRING_PROFILE="$new_profile"
+        echo "✅ Профиль установлен: $SPRING_PROFILE"
+    fi
+    
+    save_config
+    echo ""
+    echo "💡 Теперь используйте 'Копировать конфиги' или 'Полный деплой'"
+    echo "   для применения конфигов с новым профилем"
+    echo ""
+    echo -n "Нажмите Enter, чтобы продолжить..."
+    read -r
+}
+
+# ======================================================
+# ФУНКЦИЯ КОПИРОВАНИЯ КОНФИГОВ ИЗ ПРОЕКТОВ
+# ======================================================
+
+# ======================================================
 # ФУНКЦИЯ КОПИРОВАНИЯ КОНФИГОВ ИЗ ПРОЕКТОВ
 # ======================================================
 
 copy_configs() {
     print_header "📋 КОПИРОВАНИЕ КОНФИГОВ ИЗ ПРОЕКТОВ"
+    
+    echo "📌 Текущий Spring профиль: ${SPRING_PROFILE:-default}"
+    echo ""
     
     local success=0
     local failed=0
@@ -1080,9 +1121,32 @@ copy_configs() {
             continue
         fi
         
-        # Ищем application.yaml в проекте
+        # Определяем, какой файл искать в зависимости от профиля
         local found_config=""
-        local possible_paths=(
+        local profile_suffix=""
+        
+        # Если профиль не default, ищем файл с профилем
+        if [[ -n "$SPRING_PROFILE" && "$SPRING_PROFILE" != "default" ]]; then
+            profile_suffix="-$SPRING_PROFILE"
+        fi
+        
+        # Список возможных путей (сначала профильный, потом общий)
+        local possible_paths=()
+        
+        # Если указан профиль, сначала ищем профильный файл
+        if [[ -n "$profile_suffix" ]]; then
+            possible_paths+=(
+                "$app_path/src/main/resources/application$profile_suffix.yaml"
+                "$app_path/src/main/resources/application$profile_suffix.yml"
+                "$app_path/src/main/resources/application$profile_suffix.properties"
+                "$app_path/application$profile_suffix.yaml"
+                "$app_path/application$profile_suffix.yml"
+                "$app_path/application$profile_suffix.properties"
+            )
+        fi
+        
+        # Всегда добавляем общие файлы (без профиля)
+        possible_paths+=(
             "$app_path/src/main/resources/application.yaml"
             "$app_path/src/main/resources/application.yml"
             "$app_path/src/main/resources/application.properties"
@@ -1091,6 +1155,7 @@ copy_configs() {
             "$app_path/application.properties"
         )
         
+        # Ищем первый существующий файл
         for possible_path in "${possible_paths[@]}"; do
             if [[ -f "$possible_path" ]]; then
                 found_config="$possible_path"
@@ -1116,7 +1181,12 @@ copy_configs() {
         cp "$found_config" "$target_file"
         
         if [[ $? -eq 0 ]]; then
-            echo "   ✅ Конфиг скопирован успешно"
+            # Определяем, какой файл был скопирован (с профилем или без)
+            if [[ "$found_config" == *"$profile_suffix"* ]] && [[ -n "$profile_suffix" ]]; then
+                echo "   ✅ Конфиг скопирован (профиль: $SPRING_PROFILE)"
+            else
+                echo "   ✅ Конфиг скопирован (общий)"
+            fi
             ((success++))
         else
             echo "   ❌ Ошибка при копировании"
@@ -1132,6 +1202,7 @@ copy_configs() {
         echo "💡 Если какие-то конфиги не найдены, проверьте:"
         echo "   - Пути к проектам в .petproject_config"
         echo "   - Что файл application.yaml лежит в src/main/resources/"
+        echo "   - Для профиля '$SPRING_PROFILE' нужен файл application-$SPRING_PROFILE.yaml"
         echo "   - Или создайте файл вручную в configs/<имя_проекта>/application.yaml"
     fi
 }
@@ -1229,7 +1300,7 @@ show_menu() {
     echo "║                                             ║"
     echo "║  1. Собрать только JAR-файлы               ║"
     echo "║  2. Собрать только Docker-образы           ║"
-    echo "║  3. Запустить только docker compose        ║"
+    echo "║  3. Запустить только docker-compose        ║"
     echo "║  4. 🔥 ПОЛНЫЙ ДЕПЛОЙ (1 + 2 + 3)          ║"
     echo "║  5. Остановить все контейнеры (down)       ║"
     echo "║  6. 📂 Настройки путей                     ║"
@@ -1237,14 +1308,15 @@ show_menu() {
     echo "║  8. 📊 Просмотр логов контейнеров          ║"
     echo "║  9. ⚙️ Управление сервисами               ║"
     echo "║ 10. 🔄 Перезапустить контейнер с конфигом ║"
-    echo "║ 11. 📋 Скопировать конфиги из проектов   ║"
+    echo "║ 11. 📋 Скопировать конфиги из проектов    ║"
+    echo "║ 12. 🎯 Управление Spring профилем         ║"
     echo "║  0. Выход                                  ║"
     echo "║                                             ║"
     echo "╚═══════════════════════════════════════════════╝"
     echo ""
-    echo -e "\e[90mСервисов: ${#APP_PATHS[@]} | Конфиг: $CONFIG_FILE\e[0m"
+    echo -e "\e[90mСервисов: ${#APP_PATHS[@]} | Профиль: ${SPRING_PROFILE:-default} | Конфиг: $CONFIG_FILE\e[0m"
     echo ""
-    echo -n "Введите номер команды (0-11): "
+    echo -n "Введите номер команды (0-12): "
 }
 
 # ======================================================
@@ -1278,21 +1350,23 @@ while true; do
     show_menu
     read -r choice
     
-    case $choice in
-        1) build_jars ;;
-        2) build_images ;;
-        3) run_compose ;;
-        4) full_deploy ;;
-        5) stop_all ;;
-        6) edit_config ;;
-        7) show_current_config ;;
-        8) view_logs ;;
-        9) manage_services ;;
-        10) restart_container_with_config ;;
-        11) copy_configs ;;
-        0) echo ""; echo "👋 До свидания!"; exit 0 ;;
-        *) echo "❌ Неверный выбор. Пожалуйста, введите число от 0 до 10."; sleep 1 ;;
-    esac
+# В основном цикле добавляем пункт 12
+case $choice in
+    1) build_jars ;;
+    2) build_images ;;
+    3) run_compose ;;
+    4) full_deploy ;;
+    5) stop_all ;;
+    6) edit_config ;;
+    7) show_current_config ;;
+    8) view_logs ;;
+    9) manage_services ;;
+    10) restart_container_with_config ;;
+    11) copy_configs ;;
+    12) manage_profile ;;
+    0) echo ""; echo "👋 До свидания!"; exit 0 ;;
+    *) echo "❌ Неверный выбор. Пожалуйста, введите число от 0 до 12."; sleep 1 ;;
+esac
     
     if [[ "$choice" != "0" ]] && [[ "$choice" != "8" ]] && [[ "$choice" != "10" ]]; then
         echo ""
