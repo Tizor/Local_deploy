@@ -6,7 +6,7 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="$SCRIPT_DIR/.petproject_config"
-CONFIG_VERSION="2.0"
+CONFIG_VERSION="3.0"
 
 # ======================================================
 # ВСПОМОГАТЕЛЬНАЯ ФУНКЦИЯ
@@ -744,6 +744,17 @@ build_images() {
             ((failed++))
             continue
         fi
+
+                # Удаляем старый образ, если он существует
+        if docker images --format '{{.Repository}}:{{.Tag}}' | grep -q "^${lower_name}:latest$"; then
+            echo "   🗑️ Удаляю старый образ ${lower_name}:latest..."
+            docker rmi "${lower_name}:latest" 2>/dev/null
+            if [[ $? -eq 0 ]]; then
+                echo "   ✅ Старый образ удален"
+            else
+                echo "   ⚠️ Не удалось удалить старый образ (возможно, используется контейнером)"
+            fi
+        fi
         
         echo ""
         echo "▶️  Выполняю: docker build -t ${lower_name}:latest -f $docker_path/Dockerfile \"$app_path\""
@@ -793,8 +804,8 @@ run_compose() {
 full_deploy() {
     print_header "🔥 ПОЛНЫЙ ДЕПЛОЙ"
     build_jars
-    copy_configs          # ← Копируем с учетом профиля
-    build_images
+    copy_configs
+    build_images    # ← Здесь уже есть удаление старых образов
     run_compose
     print_header "🚀 Деплой полностью завершен!"
 }
@@ -897,7 +908,7 @@ restart_container_with_config() {
     print_header "🔄 ПЕРЕЗАПУСК КОНТЕЙНЕРА С ОБНОВЛЕНИЕМ КОНФИГА"
     
     # Проверяем, запущены ли контейнеры
-    if ! docker ps --format '{{.Names}}' | grep -q "petproject-app-"; then
+    if ! docker ps --format '{{.Names}}' | grep -q "petproject-"; then
         echo "⚠️ Нет запущенных контейнеров PETPROJECT"
         echo "Сначала выполните деплой (пункт 4)"
         echo ""
@@ -913,9 +924,10 @@ restart_container_with_config() {
     echo "Выберите действие:"
     echo "  1. ✏️ Редактировать конфиг И перезапустить контейнер"
     echo "  2. 📋 Показать текущий конфиг в контейнере"
+    echo "  3. 🔄 Перезапустить контейнер (без редактирования)"
     echo "  0. Назад в меню"
     echo ""
-    echo -n "Ваш выбор (0-2): "
+    echo -n "Ваш выбор (0-3): "
     read -r action_choice
     
     case $action_choice in
@@ -925,11 +937,177 @@ restart_container_with_config() {
         2)
             show_config_in_container
             ;;
+        3)
+            restart_specific_container
+            ;;
         0)
             return
             ;;
         *)
             echo "❌ Неверный выбор"
+            ;;
+    esac
+    
+    echo ""
+    echo -n "Нажмите Enter, чтобы продолжить..."
+    read -r
+}
+
+# ======================================================
+# ПЕРЕЗАПУСК КОНКРЕТНОГО КОНТЕЙНЕРА
+# ======================================================
+
+restart_specific_container() {
+    print_header "🔄 ПЕРЕЗАПУСК КОНКРЕТНОГО КОНТЕЙНЕРА С ПЕРЕМОНТИРОВАНИЕМ VOLUMES"
+    
+    # Определяем команду Docker Compose
+    local compose_cmd=""
+    if command -v docker &> /dev/null && docker compose version &> /dev/null 2>&1; then
+        compose_cmd="docker compose"
+    elif command -v docker-compose &> /dev/null; then
+        compose_cmd="docker-compose"
+    else
+        echo "❌ Docker Compose не найден!"
+        echo "💡 Установите Docker Compose: https://docs.docker.com/compose/install/"
+        echo ""
+        echo -n "Нажмите Enter, чтобы продолжить..."
+        read -r
+        return
+    fi
+    
+    # Проверяем, существует ли compose файл
+    if [[ ! -f "$COMPOSE_PATH" ]]; then
+        echo "❌ docker-compose.yml не найден!"
+        echo "   Искал по пути: $COMPOSE_PATH"
+        echo ""
+        echo -n "Нажмите Enter, чтобы продолжить..."
+        read -r
+        return
+    fi
+    
+    echo "📄 Использую compose файл: $COMPOSE_PATH"
+    echo ""
+    
+    # Получаем список сервисов из docker-compose.yml
+    local services=()
+    local temp_file=$(mktemp)
+    
+    $compose_cmd -f "$COMPOSE_PATH" config --services > "$temp_file" 2>/dev/null
+    
+    while IFS= read -r service; do
+        if [[ -n "$service" ]]; then
+            services+=("$service")
+        fi
+    done < "$temp_file"
+    
+    rm -f "$temp_file"
+    
+    if [[ ${#services[@]} -eq 0 ]]; then
+        echo "❌ Не удалось получить список сервисов из docker-compose.yml"
+        echo ""
+        echo "📋 Проверьте, что файл содержит секцию 'services:'"
+        echo "   cat $COMPOSE_PATH | head -20"
+        echo ""
+        echo -n "Нажмите Enter, чтобы продолжить..."
+        read -r
+        return
+    fi
+    
+    # Показываем список сервисов с их статусом
+    echo "Доступные сервисы:"
+    echo ""
+    echo "  #  | Сервис                | Контейнер               | Статус"
+    echo "-----|-----------------------|-------------------------|-----------------"
+    
+    local idx=1
+    local service_names=()
+    for service in "${services[@]}"; do
+        service_names+=("$service")
+        local container_name=$($compose_cmd -f "$COMPOSE_PATH" ps --format '{{.Name}}' "$service" 2>/dev/null)
+        if [[ -z "$container_name" ]]; then
+            container_name="не запущен"
+        fi
+        
+        local status="не запущен"
+        if [[ "$container_name" != "не запущен" ]]; then
+            status=$(docker ps --format '{{.Status}}' --filter "name=$container_name" 2>/dev/null)
+            if [[ -z "$status" ]]; then
+                status="остановлен"
+            fi
+        fi
+        
+        printf "  %2d | %-21s | %-23s | %s\n" "$idx" "$service" "$container_name" "$status"
+        ((idx++))
+    done
+    echo ""
+    
+    echo "Выберите действие:"
+    echo "  1. 🔄 Перезапустить конкретный сервис (с перемонтированием volumes)"
+    echo "  2. 🔄 Перезапустить ВСЕ сервисы (с перемонтированием volumes)"
+    echo "  0. Назад в меню"
+    echo ""
+    echo -n "Ваш выбор (0-2): "
+    read -r action_choice
+    
+    case $action_choice in
+        1)
+            echo ""
+            echo -n "Введите номер сервиса для перезапуска (1-${#services[@]}): "
+            read -r choice
+            
+            if [[ ! "$choice" =~ ^[0-9]+$ ]] || [[ "$choice" -lt 1 ]] || [[ "$choice" -gt ${#services[@]} ]]; then
+                echo "❌ Неверный номер"
+                echo ""
+                echo -n "Нажмите Enter, чтобы продолжить..."
+                read -r
+                return
+            fi
+            
+            local selected_service="${service_names[$((choice-1))]}"
+            
+            echo ""
+            echo "🔄 Перезапускаю сервис: $selected_service"
+            echo "   Команда: $compose_cmd -f $COMPOSE_PATH up -d --no-deps --force-recreate $selected_service"
+            echo ""
+            
+            $compose_cmd -f "$COMPOSE_PATH" up -d --no-deps --force-recreate "$selected_service"
+            
+            if [[ $? -eq 0 ]]; then
+                echo ""
+                echo "✅ Сервис $selected_service перезапущен с обновленными volumes!"
+                echo ""
+                echo "📊 Новый статус:"
+                $compose_cmd -f "$COMPOSE_PATH" ps "$selected_service"
+            else
+                echo "❌ Ошибка при перезапуске сервиса $selected_service"
+            fi
+            ;;
+        2)
+            echo ""
+            echo "🔄 Перезапускаю ВСЕ сервисы..."
+            echo "   Команда: $compose_cmd -f $COMPOSE_PATH up -d --force-recreate"
+            echo ""
+            
+            $compose_cmd -f "$COMPOSE_PATH" up -d --force-recreate
+            
+            if [[ $? -eq 0 ]]; then
+                echo ""
+                echo "✅ Все сервисы перезапущены с обновленными volumes!"
+                echo ""
+                echo "📊 Текущий статус всех сервисов:"
+                $compose_cmd -f "$COMPOSE_PATH" ps
+            else
+                echo "❌ Ошибка при перезапуске сервисов"
+            fi
+            ;;
+        0)
+            return
+            ;;
+        *)
+            echo "❌ Неверный выбор"
+            echo ""
+            echo -n "Нажмите Enter, чтобы продолжить..."
+            read -r
             ;;
     esac
     
@@ -1105,7 +1283,7 @@ show_ascii_art() {
                                                                                     
 EOF
     echo -e "\e[0m"
-    echo -e "\e[3m\e[33m   ✦ PETPROJECT Deployment System v2.0 ✦\e[0m"
+    echo -e "\e[3m\e[33m   ✦ PETPROJECT Deployment System v3.0 ✦\e[0m"
     echo ""
     echo -e "\e[90m═══════════════════════════════════════════════\e[0m"
     echo ""
@@ -1383,6 +1561,146 @@ copy_configs() {
 }
 
 # ======================================================
+# РЕДАКТИРОВАНИЕ КОНФИГА КОНКРЕТНОГО ПРОЕКТА
+# ======================================================
+
+edit_specific_config() {
+    print_header "✏️ РЕДАКТИРОВАНИЕ КОНФИГА КОНКРЕТНОГО ПРОЕКТА"
+    
+    echo "Доступные сервисы:"
+    echo ""
+    for ((i=0; i<${#APP_PATHS[@]}; i++)); do
+        local app_path="${APP_PATHS[$i]}"
+        local app_name=$(basename "$app_path")
+        local lower_name=$(to_lowercase "$app_name")
+        local status=""
+        
+        # Проверяем, запущен ли контейнер
+        if docker ps --format '{{.Names}}' | grep -q "petproject-$lower_name"; then
+            status="🟢 запущен"
+        else
+            status="🔴 остановлен"
+        fi
+        
+        echo "  $((i+1))) $app_name (контейнер: petproject-$lower_name) - $status"
+    done
+    echo ""
+    
+    echo -n "Введите номер сервиса (1-${#APP_PATHS[@]}): "
+    read -r service_num
+    
+    if [[ ! "$service_num" =~ ^[0-9]+$ ]] || [[ "$service_num" -lt 1 ]] || [[ "$service_num" -gt ${#APP_PATHS[@]} ]]; then
+        echo "❌ Неверный номер"
+        echo ""
+        echo -n "Нажмите Enter, чтобы продолжить..."
+        read -r
+        return
+    fi
+    
+    local idx=$((service_num-1))
+    local app_path="${APP_PATHS[$idx]}"
+    local app_name=$(basename "$app_path")
+    local lower_name=$(to_lowercase "$app_name")
+    local config_dir="$SCRIPT_DIR/configs/$lower_name"
+    
+    # Проверяем, существует ли папка конфига
+    if [[ ! -d "$config_dir" ]]; then
+        echo "📁 Папка конфига не найдена. Создаю: $config_dir"
+        mkdir -p "$config_dir"
+    fi
+    
+    # Определяем, какой файл конфига есть
+    local config_file=""
+    local profile_suffix=""
+    
+    if [[ -n "$SPRING_PROFILE" && "$SPRING_PROFILE" != "default" ]]; then
+        profile_suffix="-$SPRING_PROFILE"
+    fi
+    
+    # Ищем профильный файл или общий
+    if [[ -n "$profile_suffix" ]]; then
+        if [[ -f "$config_dir/application$profile_suffix.yml" ]]; then
+            config_file="$config_dir/application$profile_suffix.yml"
+        elif [[ -f "$config_dir/application$profile_suffix.yaml" ]]; then
+            config_file="$config_dir/application$profile_suffix.yaml"
+        fi
+    fi
+    
+    # Если профильный не найден, ищем общий
+    if [[ -z "$config_file" ]]; then
+        if [[ -f "$config_dir/application.yml" ]]; then
+            config_file="$config_dir/application.yml"
+        elif [[ -f "$config_dir/application.yaml" ]]; then
+            config_file="$config_dir/application.yaml"
+        fi
+    fi
+    
+    # Если файл не найден, создаем пример
+    if [[ -z "$config_file" ]]; then
+        config_file="$config_dir/application.yml"
+        echo "📝 Файл конфига не найден. Создаю пример: $config_file"
+        cat > "$config_file" << 'EOF'
+# Application Configuration
+# Измените этот файл и сохраните
+
+server:
+  port: 8080
+
+database:
+  url: jdbc:postgresql://localhost:5432/mydb
+  username: user
+  password: password
+
+my:
+  property: "default-value"
+  enabled: true
+
+logging:
+  level:
+    root: INFO
+EOF
+    fi
+    
+    echo ""
+    echo "📝 Текущий конфиг:"
+    echo "═══════════════════════════════════════════════════════════"
+    cat "$config_file"
+    echo "═══════════════════════════════════════════════════════════"
+    echo ""
+    echo "📌 Файл: $config_file"
+    echo ""
+    
+    echo -n "Открыть редактор? (y/n): "
+    read -r open_editor
+    
+    if [[ "$open_editor" == "y" || "$open_editor" == "Y" ]]; then
+        if command -v nano &> /dev/null; then
+            nano "$config_file"
+        elif command -v vim &> /dev/null; then
+            vim "$config_file"
+        else
+            vi "$config_file"
+        fi
+        echo "✅ Файл сохранен!"
+    else
+        echo "❌ Редактирование отменено"
+        echo ""
+        echo -n "Нажмите Enter, чтобы продолжить..."
+        read -r
+        return
+    fi
+    
+    echo ""
+    echo "💡 Чтобы применить изменения:"
+    echo "   - Если контейнер запущен: используйте пункт 10 или 13 для перезапуска"
+    echo "   - Или выполните: docker restart petproject-$lower_name"
+    echo ""
+    
+    echo -n "Нажмите Enter, чтобы продолжить..."
+    read -r
+}
+
+# ======================================================
 # ИЗМЕНЕНИЕ ПУТИ К docker compose
 # ======================================================
 
@@ -1470,28 +1788,30 @@ show_menu() {
     show_ascii_art
     
     echo "╔═══════════════════════════════════════════════╗"
-    echo "║         🚀  ГЛАВНОЕ МЕНЮ  ДЕПЛОЯ           ║"
+    echo "║         🚀  ГЛАВНОЕ МЕНЮ  ДЕПЛОЯ              ║"
     echo "╠═══════════════════════════════════════════════╣"
-    echo "║                                             ║"
-    echo "║  1. Собрать только JAR-файлы               ║"
-    echo "║  2. Собрать только Docker-образы           ║"
-    echo "║  3. Запустить только docker-compose        ║"
-    echo "║  4. 🔥 ПОЛНЫЙ ДЕПЛОЙ (1 + 2 + 3)          ║"
-    echo "║  5. Остановить все контейнеры (down)       ║"
-    echo "║  6. 📂 Настройки путей                     ║"
-    echo "║  7. 📋 Показать текущую конфигурацию       ║"
-    echo "║  8. 📊 Просмотр логов контейнеров          ║"
-    echo "║  9. ⚙️ Управление сервисами               ║"
-    echo "║ 10. 🔄 Перезапустить контейнер с конфигом ║"
-    echo "║ 11. 📋 Скопировать конфиги из проектов    ║"
-    echo "║ 12. 🎯 Управление Spring профилем         ║"
-    echo "║  0. Выход                                  ║"
-    echo "║                                             ║"
+    echo "║                                               ║"
+    echo "║  1. Собрать только JAR-файлы                  ║"
+    echo "║  2. Собрать только Docker-образы              ║"
+    echo "║  3. Запустить только docker-compose           ║"
+    echo "║  4. 🔥 ПОЛНЫЙ ДЕПЛОЙ (1 + 2 + 3)              ║"
+    echo "║  5. Остановить все контейнеры (down)          ║"
+    echo "║  6. 📂 Настройки путей                        ║"
+    echo "║  7. 📋 Показать текущую конфигурацию          ║"
+    echo "║  8. 📊 Просмотр логов контейнеров             ║"
+    echo "║  9. ⚙️ Управление сервисами                    ║"
+    echo "║ 10. 🔄 Перезапустить контейнер с конфигом     ║"
+    echo "║ 11. 📋 Скопировать конфиги из проектов        ║"
+    echo "║ 12. 🎯 Управление Spring профилем             ║"
+    echo "║ 13. 🔄 Перезапустить конкретный контейнер     ║"    # ← НОВЫЙ ПУНКТ
+    echo "║ 14. ✏️ Редактировать конфиг проекта            ║"    # ← НОВЫЙ ПУНКТ
+    echo "║  0. Выход                                     ║"
+    echo "║                                               ║"
     echo "╚═══════════════════════════════════════════════╝"
     echo ""
-    echo -e "\e[90mСервисов: ${#APP_PATHS[@]} | Профиль: ${SPRING_PROFILE:-default} | Конфиг: $CONFIG_FILE\e[0m"
+    echo -e "\e[90mСервисов: ${#APP_PATHS[@]} | Профиль: ${SPRING_PROFILE:-default} | Версия: 3.0\e[0m"
     echo ""
-    echo -n "Введите номер команды (0-12): "
+    echo -n "Введите номер команды (0-14): "
 }
 
 # ======================================================
@@ -1525,7 +1845,7 @@ while true; do
     show_menu
     read -r choice
     
-# В основном цикле добавляем пункт 12
+# В основном цикле добавляем новые пункты
 case $choice in
     1) build_jars ;;
     2) build_images ;;
@@ -1539,8 +1859,10 @@ case $choice in
     10) restart_container_with_config ;;
     11) copy_configs ;;
     12) manage_profile ;;
+    13) restart_specific_container ;;    # ← НОВЫЙ ПУНКТ
+    14) edit_specific_config ;;          # ← НОВЫЙ ПУНКТ
     0) echo ""; echo "👋 До свидания!"; exit 0 ;;
-    *) echo "❌ Неверный выбор. Пожалуйста, введите число от 0 до 12."; sleep 1 ;;
+    *) echo "❌ Неверный выбор. Пожалуйста, введите число от 0 до 14."; sleep 1 ;;
 esac
     
     if [[ "$choice" != "0" ]] && [[ "$choice" != "8" ]] && [[ "$choice" != "10" ]]; then

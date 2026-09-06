@@ -1,6 +1,6 @@
 # PETPROJECT Deployment System Configuration
-# Version: 2.0
-# Updated: Вс 16 авг 2026 17:53:08 MSK
+# Version: 3.0
+# Updated: Вс 06 сен 2026 13:39:16 MSK
 # Script directory: /home/peter/Work/Projects/deploy
 
 # Количество сервисов
@@ -13,7 +13,7 @@ APP_PATHS=(
     "/home/peter/Work/Projects/Deploy-Project-DB-3/Deploy-Project-DB-3"
 )
 
-# Пути к Dockerfile (массив)
+# Пути к папкам с Dockerfile (массив)
 DOCKER_PATHS=(
     "/home/peter/Work/Projects/deploy/Deploy-project-1"
     "/home/peter/Work/Projects/deploy/Deploy-project-2"
@@ -22,3 +22,6 @@ DOCKER_PATHS=(
 
 # Путь к docker-compose.yml
 COMPOSE_PATH="/home/peter/Work/Projects/deploy/docker-compose.yml"
+
+# Spring профиль для копирования конфигов
+SPRING_PROFILE="default"

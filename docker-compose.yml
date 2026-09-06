@@ -31,7 +31,7 @@ services:
     environment:
       - SPRING_CONFIG_LOCATION=/app/config/application.yaml   # ← ЭТО ВАЖНО!
     ports:
-      - "8081:8081"
+      - "8081:8080"
     networks:
       - app-network
     depends_on:
@@ -64,11 +64,10 @@ services:
     volumes:
       - ./configs/app-3:/app/config:ro
       - ./logs/app-3:/app/logs
-    environment:
-      - SPRING_CONFIG_LOCATION=/app/config/application.yaml   # ← ЭТО ВАЖНО!
     ports:
       - "8080:8080"
     environment:
+      - SPRING_CONFIG_LOCATION=/app/config/application.yaml   # ← ЭТО ВАЖНО!
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/bookdb
       - SPRING_DATASOURCE_USERNAME=postgres
       - SPRING_DATASOURCE_PASSWORD=postgres

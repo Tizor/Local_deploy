@@ -1,5 +1,5 @@
 # Базовый образ
-FROM eclipse-temurin:17-jdk-alpine
+FROM eclipse-temurin:21-jdk-alpine
 
 # Устанавливаем рабочую директорию
 WORKDIR /app
@@ -9,7 +9,7 @@ WORKDIR /app
 COPY build/libs/*.jar app.jar
 
 # Открываем порт
-EXPOSE 8081
+EXPOSE 8080
 
 # Запускаем приложение
 ENTRYPOINT ["java", "-jar", "app.jar"]
